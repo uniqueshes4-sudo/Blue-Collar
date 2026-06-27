@@ -26,6 +26,7 @@ import notificationRoutes from './routes/notifications.js'
 import conversationRoutes from './routes/conversations.js'
 import helpfulRoutes from './routes/helpful.js'
 import vitalsRoutes from './routes/vitals.js'
+import privacyRoutes from './routes/privacy.js'
 import { auditMiddleware } from './middleware/audit.js'
 import { sanitize } from './middleware/sanitize.js'
 import { versionMiddleware, deprecationWarning, versionDeprecationMiddleware } from './middleware/version.js'
@@ -88,6 +89,7 @@ app.use('/api/notifications', notificationRoutes)
 app.use('/api/conversations', conversationRoutes)
 app.use('/api/reviews', helpfulRoutes)
 app.use('/api', vitalsRoutes)
+app.use('/api/privacy', privacyRoutes)
 // ── Versioned routes (v1) ─────────────────────────────────────────────────────
 app.use('/api/v1/auth', authRoutes)
 app.use('/api/v1/categories', categoryRoutes)
