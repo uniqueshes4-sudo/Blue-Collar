@@ -578,3 +578,74 @@ mod upgrade_framework {
         f.client().migrate(&stranger, &1u32);
     }
 }
+
+// ===========================================================================
+// cancel_expired_multisig_escrow (#780 — timeout/fallback, callable by anyone)
+// ===========================================================================
+
+#[test]
+fn test_cancel_expired_multisig_escrow_by_anyone() {
+    let (env, admin, fee_recipient, from, to, token_addr) = setup();
+    let contract = deploy(&env);
+    init(&env, &contract, &admin, 0, &fee_recipient);
+
+    set_time(&env, 1000);
+    let id = Symbol::new(&env, "msexp1");
+    let s1 = Address::generate(&env);
+    let signers = soroban_sdk::vec![&env, s1.clone()];
+    let client = MarketContractClient::new(&env, &contract);
+    // threshold=2 but only 1 signer → cannot approve; payer must rely on expiry fallback
+    let s2 = Address::generate(&env);
+    let signers2 = soroban_sdk::vec![&env, s1.clone(), s2.clone()];
+    client.create_multisig_escrow(&id, &from, &to, &token_addr, &500, &2000, &signers2, &2);
+
+    // Fast-forward past expiry
+    set_time(&env, 3000);
+
+    // A third party (not `from`, not a signer) triggers the fallback
+    let bystander = Address::generate(&env);
+    let _ = bystander; // just to silence unused warning
+    client.cancel_expired_multisig_escrow(&id);
+
+    assert_eq!(TokenClient::new(&env, &token_addr).balance(&from), 10_000);
+    assert!(client.get_multisig_escrow(&id).unwrap().cancelled);
+}
+
+#[test]
+#[should_panic(expected = "Escrow not yet expired")]
+fn test_cancel_expired_multisig_not_expired_panics() {
+    let (env, admin, fee_recipient, from, to, token_addr) = setup();
+    let contract = deploy(&env);
+    init(&env, &contract, &admin, 0, &fee_recipient);
+
+    set_time(&env, 500);
+    let id = Symbol::new(&env, "msexp2");
+    let s1 = Address::generate(&env);
+    let signers = soroban_sdk::vec![&env, s1.clone()];
+    let client = MarketContractClient::new(&env, &contract);
+    client.create_multisig_escrow(&id, &from, &to, &token_addr, &500, &2000, &signers, &1);
+    // Still before expiry
+    client.cancel_expired_multisig_escrow(&id);
+}
+
+#[test]
+#[should_panic(expected = "Escrow not active")]
+fn test_cancel_expired_multisig_already_released_panics() {
+    let (env, admin, fee_recipient, from, to, token_addr) = setup();
+    let contract = deploy(&env);
+    init(&env, &contract, &admin, 0, &fee_recipient);
+
+    set_time(&env, 1000);
+    let id = Symbol::new(&env, "msexp3");
+    let s1 = Address::generate(&env);
+    let signers = soroban_sdk::vec![&env, s1.clone()];
+    let client = MarketContractClient::new(&env, &contract);
+    client.create_multisig_escrow(&id, &from, &to, &token_addr, &500, &2000, &signers, &1);
+
+    // Approve and release first
+    client.approve_multisig_release(&id, &s1);
+
+    // Now try to cancel via fallback — should fail since it's already released
+    set_time(&env, 3000);
+    client.cancel_expired_multisig_escrow(&id);
+}

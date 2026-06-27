@@ -903,6 +903,50 @@ fn get_role_members(env: &Env, role: &Symbol) -> Vec<Address> {
         env.storage().persistent().get(&DataKey::MultiSigEscrow(id))
     }
 
+    /// Cancel a multi-sig escrow that has passed its expiry. Callable by anyone.
+    ///
+    /// Serves as the timeout/fallback for high-value multi-sig escrows that were
+    /// never approved (e.g., signers became unavailable). Refunds the full locked
+    /// amount to `from` with no fee.
+    ///
+    /// # Parameters
+    /// - `id`: The multi-sig escrow identifier.
+    ///
+    /// # Panics
+    /// - `"MultiSigEscrow not found"` if no escrow exists with the given `id`.
+    /// - `"Escrow not active"` if already released or cancelled.
+    /// - `"Escrow not yet expired"` if current timestamp < expiry.
+    ///
+    /// # Events
+    /// Emits `("MsEscExp", id, escrow.from)` with data `escrow.amount`.
+    pub fn cancel_expired_multisig_escrow(env: Env, id: Symbol) {
+        Self::require_not_paused(&env);
+        let mut escrow: MultiSigEscrow = env
+            .storage()
+            .persistent()
+            .get(&DataKey::MultiSigEscrow(id.clone()))
+            .expect("MultiSigEscrow not found");
+
+        assert!(!escrow.released && !escrow.cancelled, "Escrow not active");
+        assert!(
+            env.ledger().timestamp() >= escrow.expiry,
+            "Escrow not yet expired"
+        );
+
+        let client = token::Client::new(&env, &escrow.token);
+        client.transfer(&env.current_contract_address(), &escrow.from, &escrow.amount);
+
+        escrow.cancelled = true;
+        env.storage()
+            .persistent()
+            .set(&DataKey::MultiSigEscrow(id.clone()), &escrow);
+
+        env.events().publish(
+            (symbol_short!("MsEscExp"), id, escrow.from),
+            escrow.amount,
+        );
+    }
+
     /// Request arbitration for a disputed multi-sig escrow.
     ///
     /// Either `from` or `to` may request arbitration on an active, unreleased,
